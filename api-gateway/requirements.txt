@@ -1,0 +1,12 @@
+fastapi==0.128.0
+uvicorn[standard]==0.40.0
+python-multipart==0.0.6
+grpcio==1.76.0
+grpcio-tools==1.76.0
+protobuf==6.33.5
+passlib==1.7.4
+pyjwt==2.11.0
+python-dotenv==1.0.0
+pydantic==2.12.5
+pydantic-settings==2.12.0
+pydantic[email]==2.12.5

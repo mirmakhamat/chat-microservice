@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package chat;
+
+import "google/protobuf/timestamp.proto";
+
+service ChatService {
+    // Create a new chat between 2 users
+    rpc CreateChat(CreateChatRequest) returns (CreateChatResponse);
+
+    // Send a message in a chat
+    rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
+
+    // List messages in a chat
+    rpc ListMessages(ListMessagesRequest) returns (ListMessagesResponse);
+}
+
+// Chat info
+message Chat {
+    int32 id = 1;
+    int32 user1_id = 2;
+    int32 user2_id = 3;
+    google.protobuf.Timestamp created_at = 4;
+}
+
+// Message info
+message Message {
+    int32 id = 1;
+    int32 chat_id = 2;
+    int32 sender_id = 3;
+    string content = 4;
+    google.protobuf.Timestamp created_at = 5;
+}
+
+// Requests & Responses
+message CreateChatRequest {
+    int32 user1_id = 1;
+    int32 user2_id = 2;
+}
+
+message CreateChatResponse {
+    bool success = 1;
+    string message = 2;
+    Chat chat = 3;
+}
+
+message SendMessageRequest {
+    int32 chat_id = 1;
+    int32 sender_id = 2;
+    string content = 3;
+}
+
+message SendMessageResponse {
+    bool success = 1;
+    string message = 2;
+    Message msg = 3;
+}
+
+message ListMessagesRequest {
+    int32 chat_id = 1;
+    int32 limit = 2;
+}
+
+message ListMessagesResponse {
+    repeated Message messages = 1;
+}

@@ -1,0 +1,163 @@
+services:
+  postgres-auth:
+    image: postgres:17.7
+    container_name: postgres-auth
+    environment:
+      POSTGRES_USER: auth
+      POSTGRES_PASSWORD: auth
+      POSTGRES_DB: auth
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_auth_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auth"]
+      interval: 5s
+      retries: 5
+      start_period: 10s
+      timeout: 5s
+    networks:
+      - microservices
+  postgres-chat:
+    image: postgres:17.7
+    container_name: postgres-chat
+    environment:
+      POSTGRES_USER: chat
+      POSTGRES_PASSWORD: chat
+      POSTGRES_DB: chat
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_chat_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chat"]
+      interval: 5s
+      retries: 5
+      start_period: 10s
+      timeout: 5s
+    networks:
+      - microservices
+
+  # Zookeeper for Kafka
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    networks:
+      - microservices
+
+  # Kafka
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "9094:9094"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://0.0.0.0:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: kafka-topics --bootstrap-server kafka:9092 --list
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - microservices
+
+  auth-service:
+    container_name: auth-service
+    build:
+      context: .
+      dockerfile: auth-service/Dockerfile
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres-auth:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://auth:auth@postgres-auth:5432/auth
+      JWT_SECRET: ${JWT_SECRET:-super-secret-key}
+      JWT_ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 30
+      REFRESH_TOKEN_EXPIRE_DAYS: 7
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      GRPC_PORT: 50051
+      LOG_LEVEL: INFO
+    ports:
+      - "50051:50051"
+    volumes:
+      - ./auth-service:/app
+    networks:
+      - microservices
+    restart: unless-stopped
+
+
+  chat-service:
+    container_name: chat-service
+    build:
+      context: .
+      dockerfile: chat-service/Dockerfile
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres-chat:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://chat:chat@postgres-chat:5432/chat
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      GRPC_PORT: 50052
+      LOG_LEVEL: INFO
+    ports:
+      - "50052:50052"
+    volumes:
+      - ./chat-service:/app
+    networks:
+      - microservices
+    restart: unless-stopped
+
+  api-gateway:
+    container_name: api-gateway
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    depends_on:
+      - auth-service
+      - chat-service
+    environment:
+      AUTH_GRPC_HOST: auth-service:50051
+      CHAT_GRPC_HOST: chat-service:50052
+      JWT_SECRET: ${JWT_SECRET:-super-secret-key}
+      JWT_ALGORITHM: HS256
+      HTTP_PORT: 8000
+      LOG_LEVEL: INFO
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./api-gateway:/app
+    networks:
+      - microservices
+    restart: unless-stopped
+
+volumes:
+  postgres_auth_data:
+    driver: local
+  postgres_chat_data:
+    driver: local
+
+networks:
+  microservices:
+    driver: bridge
+    name: chat-microservices-network
